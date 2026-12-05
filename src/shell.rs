@@ -2898,6 +2898,12 @@ fn cycle(shell: &Shell, forward: bool) {
 /// Things gestures and `rusttouch --do <name>` can do. Names match the
 /// gesture settings.
 pub fn do_action(shell: &Shell, name: &str) {
+    // Settings > Date & time changed the clock: the clocks follow, on the
+    // lock screen too
+    if name == "clock" {
+        crate::clock::refresh();
+        return;
+    }
     if shell.is_locked() {
         return;
     }

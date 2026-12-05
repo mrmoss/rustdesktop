@@ -2,6 +2,16 @@
 
 The version is in `Cargo.toml` and shows in Settings → About.
 
+## Unreleased
+
+- **Date & time** in Settings, in RustTouch and RustTV: the time zone (a
+  region, then a place), the time set from the internet on or off, and the
+  date and time set by hand. Through `timedatectl`; when the system wants an
+  administrator's password for a change, it's asked for (and given to sudo).
+  The clocks follow a new time zone without logging out.
+- RustTouch's lock screen: while you type your password, the date, the
+  battery and your lock screen message stay at the top, with the time.
+
 ## 0.9.27
 
 - RustTV: `rusttv --do ...` said "RustTV isn't running" from a shell without

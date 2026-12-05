@@ -7,6 +7,8 @@ mod autostart;
 mod config;
 #[path = "../display.rs"]
 mod display;
+#[path = "../timedate.rs"]
+mod timedate;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -422,6 +424,11 @@ const PAGES: &[(&str, &str, PageFn)] = &[
         clock_bars,
     ),
     (
+        "Date & time",
+        "Time zone, set the time",
+        date_time,
+    ),
+    (
         "Displays",
         "Scale, resolution, rotation (others show a copy)",
         displays,
@@ -475,6 +482,21 @@ const SEARCH: &[(&str, &str, &str)] = &[
         "Auto-hide the bars",
         "Clock & bars",
         "hide full screen immersive",
+    ),
+    (
+        "Time zone",
+        "Date & time",
+        "timezone zone city region country utc gmt",
+    ),
+    (
+        "Set the time automatically",
+        "Date & time",
+        "clock internet ntp network sync synchronize",
+    ),
+    (
+        "Set the date and time",
+        "Date & time",
+        "clock day month year hour minute manual",
     ),
     ("Main screen", "Displays", "monitor primary output"),
     (
@@ -1038,17 +1060,19 @@ fn picker(
     let title = title.to_string();
     let (l, s) = (labels.clone(), sel.clone());
     button.connect_clicked(move |_| {
-        open_picker(&title, &l, &s, &shown, &on_change);
+        open_picker(&title, &l, &s, &shown, &on_change, false);
     });
     (button, sel)
 }
 
+/// `always`: `on_change` runs for the chosen one too, not only for a new one.
 fn open_picker(
     title: &str,
     labels: &Rc<Vec<String>>,
     sel: &Rc<Cell<usize>>,
     shown: &gtk::Label,
     on_change: &Rc<dyn Fn(usize)>,
+    always: bool,
 ) {
     let Some(host) = HOST.with(|h| h.borrow().clone()) else {
         return;
@@ -1117,7 +1141,7 @@ fn open_picker(
         );
         row.connect_clicked(move |_| {
             close();
-            if sel.replace(i) != i {
+            if sel.replace(i) != i || always {
                 shown.set_text(&text);
                 on_change(i);
             }
@@ -2024,5 +2048,456 @@ fn clock_bars(_: &Rc<Ctx>) -> gtk::Widget {
             ],
         ),
         note("Changes apply right away."),
+    ])
+}
+
+// ------------------------------------------------------------ date & time
+
+/// A change to the system's clock (blocking; given the administrator's
+/// password when the system wants one).
+type Change = std::sync::Arc<dyn Fn(Option<&str>) -> Result<(), timedate::Error> + Send + Sync>;
+
+/// Make a change to the system's clock off the main thread. When the system
+/// wants an administrator's password for it, ask for one and try again with
+/// it. `done` gets the outcome: Err(None) if you cancelled, Err(Some(why))
+/// if it didn't work.
+fn change_system(why: &'static str, f: Change, done: Rc<dyn Fn(Result<(), Option<String>>)>) {
+    let first = f.clone();
+    glib::spawn_future_local(async move {
+        let r = gio::spawn_blocking(move || first(None))
+            .await
+            .unwrap_or_else(|_| Err(timedate::Error::Failed("it stopped".into())));
+        match r {
+            Ok(()) => done(Ok(())),
+            Err(timedate::Error::NeedsPassword) => {
+                ask_password(why, move |pw| {
+                    let Some(pw) = pw else {
+                        done(Err(None));
+                        return;
+                    };
+                    let (f, done) = (f.clone(), done.clone());
+                    glib::spawn_future_local(async move {
+                        let r = gio::spawn_blocking(move || {
+                            let mut pw = pw;
+                            let r = f(Some(&pw));
+                            timedate::wipe(&mut pw);
+                            r
+                        })
+                        .await
+                        .unwrap_or_else(|_| Err(timedate::Error::Failed("it stopped".into())));
+                        done(r.map_err(|e| Some(e.to_string())));
+                    });
+                });
+            }
+            Err(e) => done(Err(Some(e.to_string()))),
+        }
+    });
+}
+
+/// Ask for an administrator's password, in a card over the window (like the
+/// choice lists). `done` gets it, or None if you cancelled.
+fn ask_password(why: &str, done: impl Fn(Option<String>) + 'static) {
+    let Some(host) = HOST.with(|h| h.borrow().clone()) else {
+        done(None);
+        return;
+    };
+    close_picker();
+    let backdrop = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    backdrop.add_css_class("picker-backdrop");
+    backdrop.set_hexpand(true);
+    backdrop.set_vexpand(true);
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    card.add_css_class("picker-card");
+    card.set_halign(gtk::Align::Center);
+    card.set_valign(gtk::Align::Center);
+    card.set_vexpand(true);
+    card.set_size_request((host.width().max(300) - 40).min(380), -1);
+    let heading = gtk::Label::new(Some("Administrator's password"));
+    heading.add_css_class("picker-title");
+    heading.set_xalign(0.0);
+    card.append(&heading);
+    let text = gtk::Label::new(Some(why));
+    text.set_wrap(true);
+    text.set_xalign(0.0);
+    text.add_css_class("note");
+    text.set_margin_start(10);
+    text.set_margin_end(10);
+    card.append(&text);
+    let entry = gtk::PasswordEntry::new();
+    entry.set_show_peek_icon(true);
+    entry.set_margin_start(16);
+    entry.set_margin_end(16);
+    card.append(&entry);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    buttons.set_halign(gtk::Align::End);
+    let cancel = gtk::Button::with_label("Cancel");
+    cancel.add_css_class("picker-cancel");
+    let ok = gtk::Button::with_label("OK");
+    ok.add_css_class("picker-cancel");
+    buttons.append(&cancel);
+    buttons.append(&ok);
+    card.append(&buttons);
+    backdrop.append(&card);
+
+    let done: Rc<dyn Fn(Option<String>)> = Rc::new(done);
+    let answered = Rc::new(Cell::new(false));
+    // closes the card; `pw`: what was typed (None: cancelled)
+    let finish: Rc<dyn Fn(Option<String>)> = {
+        let (host, backdrop, entry, answered, done) = (
+            host.clone(),
+            backdrop.clone(),
+            entry.clone(),
+            answered.clone(),
+            done.clone(),
+        );
+        Rc::new(move |pw: Option<String>| {
+            if answered.replace(true) {
+                return;
+            }
+            entry.set_text("");
+            PICKER_CLOSE.with(|p| p.borrow_mut().take());
+            if backdrop.parent().is_some() {
+                host.remove_overlay(&backdrop);
+            }
+            done(pw);
+        })
+    };
+    // (Back, Escape and the mouse's back button cancel it, like a choice list)
+    {
+        let finish = finish.clone();
+        let close: Rc<dyn Fn()> = Rc::new(move || finish(None));
+        PICKER_CLOSE.with(|p| *p.borrow_mut() = Some(close));
+    }
+    let submit = {
+        let (finish, entry) = (finish.clone(), entry.clone());
+        move || {
+            let pw = entry.text().to_string();
+            if !pw.is_empty() {
+                finish(Some(pw));
+            }
+        }
+    };
+    {
+        let submit = submit.clone();
+        ok.connect_clicked(move |_| submit());
+    }
+    entry.connect_activate(move |_| submit());
+    {
+        let finish = finish.clone();
+        cancel.connect_clicked(move |_| finish(None));
+    }
+    let tap = gtk::GestureClick::new();
+    {
+        let (b, finish) = (backdrop.clone(), finish.clone());
+        tap.connect_released(move |_, _, x, y| {
+            if b.pick(x, y, gtk::PickFlags::DEFAULT).as_ref() == Some(b.upcast_ref::<gtk::Widget>())
+            {
+                finish(None);
+            }
+        });
+    }
+    backdrop.add_controller(tap);
+    host.add_overlay(&backdrop);
+    let _ = glib::idle_add_local_once(move || {
+        entry.grab_focus();
+    });
+}
+
+/// Tell RustTouch the clock changed (its clocks show it right away).
+fn clock_changed() {
+    let _ = std::process::Command::new("rusttouch")
+        .args(["--do", "clock"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|mut c| {
+            std::thread::spawn(move || c.wait());
+        });
+}
+
+const TIME_NOTE: &str = "Changing the system's clock may need an administrator's password; \
+                         it's asked for when it does.";
+
+fn date_time(_: &Rc<Ctx>) -> gtk::Widget {
+    if !timedate::available() {
+        return page(&[note(
+            "Setting the time zone and the time needs timedatectl (part of systemd).",
+        )]);
+    }
+    let st = timedate::status();
+    let zones = Rc::new(timedate::zones());
+    let status = gtk::Label::new(None);
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    status.add_css_class("note");
+    status.set_visible(false);
+    let say: Rc<dyn Fn(&str)> = {
+        let status = status.clone();
+        Rc::new(move |t: &str| {
+            status.set_text(t);
+            status.set_visible(!t.is_empty());
+        })
+    };
+
+    // now, ticking (stops when the page goes)
+    let now = gtk::Label::new(None);
+    now.add_css_class("row-sub");
+    now.set_wrap(true);
+    now.set_xalign(1.0);
+    let h24 = Config::load().on("time_24h");
+    let fmt = if h24 {
+        "%A %B %-e, %Y  %H:%M:%S"
+    } else {
+        "%A %B %-e, %Y  %-I:%M:%S %p"
+    };
+    let show_now = {
+        let w = now.downgrade();
+        move || {
+            let Some(l) = w.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if let Some(s) = timedate::now().and_then(|n| n.format(fmt).ok()) {
+                l.set_text(&s);
+            }
+            glib::ControlFlow::Continue
+        }
+    };
+    show_now();
+    glib::timeout_add_seconds_local(1, show_now);
+
+    // ---- the time zone: pick a region, then a place in it
+    let zone_btn = gtk::Button::new();
+    zone_btn.add_css_class("picker");
+    let zone_hb = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let zone_shown = gtk::Label::new(Some(&if st.zone.is_empty() {
+        "Not set".to_string()
+    } else {
+        timedate::zone_label(&st.zone)
+    }));
+    zone_shown.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    zone_shown.set_max_width_chars(20);
+    zone_shown.set_hexpand(true);
+    let arrow = gtk::Label::new(Some("▾"));
+    arrow.add_css_class("picker-arrow");
+    zone_hb.append(&zone_shown);
+    zone_hb.append(&arrow);
+    zone_btn.set_child(Some(&zone_hb));
+    let current_zone = Rc::new(std::cell::RefCell::new(st.zone.clone()));
+    {
+        let (zones, current_zone, zone_shown, say) = (
+            zones.clone(),
+            current_zone.clone(),
+            zone_shown.clone(),
+            say.clone(),
+        );
+        zone_btn.connect_clicked(move |_| {
+            let regions = Rc::new(timedate::regions(&zones));
+            let cur = current_zone.borrow().clone();
+            let here = timedate::split_zone(&cur).0.to_string();
+            let sel = Rc::new(Cell::new(
+                regions.iter().position(|r| *r == here).unwrap_or(0),
+            ));
+            let (zones, current_zone, zone_shown, say, regions2) = (
+                zones.clone(),
+                current_zone.clone(),
+                zone_shown.clone(),
+                say.clone(),
+                regions.clone(),
+            );
+            let pick_region: Rc<dyn Fn(usize)> = Rc::new(move |i| {
+                let Some(region) = regions2.get(i) else { return };
+                let places: Vec<String> = timedate::in_region(&zones, region)
+                    .into_iter()
+                    .cloned()
+                    .collect();
+                let labels: Rc<Vec<String>> =
+                    Rc::new(places.iter().map(|z| timedate::city_label(z)).collect());
+                let cur = current_zone.borrow().clone();
+                let sel = Rc::new(Cell::new(
+                    places.iter().position(|z| *z == cur).unwrap_or(usize::MAX),
+                ));
+                let (current_zone, zone_shown, say) =
+                    (current_zone.clone(), zone_shown.clone(), say.clone());
+                let pick_place: Rc<dyn Fn(usize)> = Rc::new(move |j| {
+                    let Some(zone) = places.get(j).cloned() else { return };
+                    say("Changing the time zone…");
+                    let z = zone.clone();
+                    let f: Change = std::sync::Arc::new(move |pw| timedate::set_zone(&z, pw));
+                    let (current_zone, zone_shown, say) =
+                        (current_zone.clone(), zone_shown.clone(), say.clone());
+                    change_system(
+                        "To change the time zone",
+                        f,
+                        Rc::new(move |r| match r {
+                            Ok(()) => {
+                                zone_shown.set_text(&timedate::zone_label(&zone));
+                                *current_zone.borrow_mut() = zone.clone();
+                                say(&format!("Time zone: {}", timedate::zone_label(&zone)));
+                                clock_changed();
+                            }
+                            Err(None) => say(""),
+                            Err(Some(e)) => say(&format!("Couldn't change the time zone: {e}")),
+                        }),
+                    );
+                });
+                // (the region list has just closed: open the places once it's gone)
+                let (title, labels, sel) = (region.clone(), labels.clone(), sel.clone());
+                let _ = glib::idle_add_local_once(move || {
+                    let shown = gtk::Label::new(None);
+                    open_picker(&title, &labels, &sel, &shown, &pick_place, false);
+                });
+            });
+            let shown = gtk::Label::new(None);
+            open_picker("Region", &regions, &sel, &shown, &pick_region, true);
+        });
+    }
+
+    // ---- automatic (from the internet)
+    let auto = gtk::Switch::new();
+    auto.set_active(st.ntp);
+    auto.set_sensitive(st.can_ntp);
+    // (set here, not by a tap: not a change to make)
+    let quiet = Rc::new(Cell::new(false));
+    {
+        let (quiet, say) = (quiet.clone(), say.clone());
+        auto.connect_active_notify(move |sw| {
+            if quiet.get() {
+                return;
+            }
+            let on = sw.is_active();
+            say(if on {
+                "Turning on automatic time…"
+            } else {
+                "Turning off automatic time…"
+            });
+            let f: Change = std::sync::Arc::new(move |pw| timedate::set_ntp(on, pw));
+            let (sw, quiet, say) = (sw.clone(), quiet.clone(), say.clone());
+            change_system(
+                "To change how the time is set",
+                f,
+                Rc::new(move |r| match r {
+                    Ok(()) => {
+                        say(if on {
+                            "The time is set from the internet"
+                        } else {
+                            "Automatic time is off"
+                        });
+                        clock_changed();
+                    }
+                    Err(e) => {
+                        quiet.set(true);
+                        sw.set_active(!on);
+                        quiet.set(false);
+                        match e {
+                            Some(e) => say(&format!("Couldn't change it: {e}")),
+                            None => say(""),
+                        }
+                    }
+                }),
+            );
+        });
+    }
+    let auto_sub = if st.can_ntp {
+        "From the internet, when connected"
+    } else {
+        "No time service is installed (systemd-timesyncd)"
+    };
+
+    // ---- by hand
+    let today = timedate::now();
+    let date = gtk::Entry::new();
+    date.set_placeholder_text(Some("2026-12-04"));
+    date.set_input_purpose(gtk::InputPurpose::Digits);
+    date.set_width_chars(11);
+    let time = gtk::Entry::new();
+    time.set_placeholder_text(Some(if h24 { "14:05" } else { "2:05 PM" }));
+    time.set_width_chars(9);
+    if let Some(t) = &today {
+        if let Ok(d) = t.format("%Y-%m-%d") {
+            date.set_text(&d);
+        }
+        if let Ok(x) = t.format(if h24 { "%H:%M" } else { "%-I:%M %p" }) {
+            time.set_text(&x);
+        }
+    }
+    let set = gtk::Button::with_label("Set");
+    {
+        let (date_e, time_e, auto, quiet, say) = (
+            date.clone(),
+            time.clone(),
+            auto.clone(),
+            quiet.clone(),
+            say.clone(),
+        );
+        let go = move || {
+            let d = match timedate::parse_date(&date_e.text()) {
+                Ok(d) => d,
+                Err(e) => return say(&format!("Date: {e}")),
+            };
+            let t = match timedate::parse_time(&time_e.text()) {
+                Ok(t) => t,
+                Err(e) => return say(&format!("Time: {e}")),
+            };
+            say("Setting the time…");
+            let f: Change = std::sync::Arc::new(move |pw| timedate::set_time(d, t, pw));
+            let (auto, quiet, say) = (auto.clone(), quiet.clone(), say.clone());
+            change_system(
+                "To set the time",
+                f,
+                Rc::new(move |r| match r {
+                    Ok(()) => {
+                        // (setting it by hand turned automatic time off)
+                        quiet.set(true);
+                        auto.set_active(false);
+                        quiet.set(false);
+                        say("Time set");
+                        clock_changed();
+                    }
+                    Err(None) => say(""),
+                    Err(Some(e)) => say(&format!("Couldn't set the time: {e}")),
+                }),
+            );
+        };
+        let go = Rc::new(go);
+        let g = go.clone();
+        set.connect_clicked(move |_| g());
+        let g = go.clone();
+        time.connect_activate(move |_| g());
+        date.connect_activate(move |_| go());
+    }
+    let fields = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    fields.add_css_class("row");
+    fields.append(&date);
+    fields.append(&time);
+    let filler = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    filler.set_hexpand(true);
+    fields.append(&filler);
+    fields.append(&set);
+
+    page(&[
+        group(
+            "Now",
+            &[row(
+                "Date and time",
+                (!st.zone.is_empty()).then_some(st.zone.as_str()),
+                &now,
+            )],
+        ),
+        group("Time zone", &[row("Time zone", None, &zone_btn)]),
+        group(
+            "Time",
+            &[
+                row("Set automatically", Some(auto_sub), &auto),
+                row(
+                    "Set it by hand",
+                    Some("Date (year-month-day) and time. Turns automatic time off."),
+                    &gtk::Box::new(gtk::Orientation::Horizontal, 0),
+                ),
+                fields.upcast(),
+            ],
+        ),
+        status.upcast(),
+        note(TIME_NOTE),
+        note("12 or 24-hour time and the date style: Clock & bars."),
     ])
 }

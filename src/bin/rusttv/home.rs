@@ -192,7 +192,8 @@ pub fn build(t: &Tv) -> Home {
     let tick = {
         let (clock, date) = (clock.clone(), date.clone());
         move || {
-            if let Ok(now) = glib::DateTime::now_local() {
+            // (the system's zone as it is now: Settings can change it)
+            if let Some(now) = crate::timedate::now() {
                 if let Ok(s) = now.format("%H:%M") {
                     clock.set_text(&s);
                 }

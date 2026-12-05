@@ -221,6 +221,7 @@ Swipe down and tap **Settings**. The search box at the top finds a setting by na
 
 - **Appearance**: theme, accent color, home and lock screen backgrounds, a message on the lock screen
 - **Clock & bars**: 12 or 24 hour time, date style, bar sizes, auto-hide and how long the bars wait
+- **Date & time**: the time zone (pick a region, then a city), setting the time from the internet, or the date and time by hand (through `timedatectl`; if the system wants an administrator's password for it, it asks)
 - **Displays**: one scale for everything, auto-rotate, and each screen's resolution, refresh rate and rotation (other screens show a copy of the built-in one)
 - **Startup apps**: which programs start when you log in
 - **Windows**: side by side behaviour

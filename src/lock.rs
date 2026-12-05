@@ -42,6 +42,8 @@ pub struct LockInner {
     entry: gtk::PasswordEntry,
     status: gtk::Label,
     message: gtk::Label,
+    /// the same message, over the password
+    pass_message: gtk::Label,
     busy: Cell<bool>,
     locked: Cell<bool>,
     /// the plain cover may be used when there's no session lock
@@ -95,32 +97,8 @@ pub fn build(shell: &Shell, window: Option<gtk::ApplicationWindow>) -> Lock {
     message.set_margin_start(24);
     message.set_margin_end(24);
     // the battery: how full, and whether it's charging
-    let power = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    power.add_css_class("lock-power");
-    power.set_halign(gtk::Align::Center);
+    let power = battery_row(shell);
     power.set_margin_top(10);
-    let power_icon = crate::icons::Icon::new(crate::icons::Glyph::Battery(0, false), 20);
-    let power_text = gtk::Label::new(None);
-    power.append(&power_icon.area);
-    power.append(&power_text);
-    {
-        let power = power.clone();
-        shell.on_status(move |st| match st.battery {
-            Some((pct, plugged)) => {
-                power_icon.set(crate::icons::Glyph::Battery(pct, plugged));
-                power_text.set_text(&format!(
-                    "{pct}% · {}",
-                    match (plugged, pct >= 100) {
-                        (true, true) => "Fully charged",
-                        (true, false) => "Charging",
-                        (false, _) => "Not charging",
-                    }
-                ));
-                power.set_visible(true);
-            }
-            None => power.set_visible(false),
-        });
-    }
     cp.append(&time);
     cp.append(&date);
     cp.append(&power);
@@ -131,15 +109,28 @@ pub fn build(shell: &Shell, window: Option<gtk::ApplicationWindow>) -> Lock {
 
     // ---- page 2: password
     let pp = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    pp.set_margin_top(40);
+    pp.set_margin_top(24);
     pp.set_margin_start(12);
     pp.set_margin_end(12);
     pp.set_margin_bottom(12);
+    // the top of the clock page stays in view while you type: the time,
+    // the date, the battery and your message
     let small = gtk::Label::new(None);
     small.add_css_class("qs-time");
     clock::bind(&small, clock::Kind::Time);
+    let small_date = gtk::Label::new(None);
+    small_date.add_css_class("home-date");
+    clock::bind(&small_date, clock::Kind::Date);
+    let small_power = battery_row(shell);
+    let pass_message = gtk::Label::new(None);
+    pass_message.add_css_class("lock-message");
+    pass_message.set_wrap(true);
+    pass_message.set_justify(gtk::Justification::Center);
+    pass_message.set_margin_start(24);
+    pass_message.set_margin_end(24);
     let title = gtk::Label::new(Some("Enter password"));
     title.add_css_class("qs-title");
+    title.set_margin_top(6);
     let entry = gtk::PasswordEntry::new();
     // no "show password" eye: anyone holding the device could reveal what
     // the owner left half typed
@@ -152,6 +143,9 @@ pub fn build(shell: &Shell, window: Option<gtk::ApplicationWindow>) -> Lock {
     let spacer2 = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer2.set_vexpand(true);
     pp.append(&small);
+    pp.append(&small_date);
+    pp.append(&small_power);
+    pp.append(&pass_message);
     pp.append(&title);
     pp.append(&entry);
     pp.append(&status);
@@ -189,6 +183,7 @@ pub fn build(shell: &Shell, window: Option<gtk::ApplicationWindow>) -> Lock {
         entry: entry.clone(),
         status,
         message: message.clone(),
+        pass_message,
         busy: Cell::new(false),
         locked: Cell::new(false),
         allow_plain,
@@ -297,8 +292,10 @@ impl LockInner {
     }
 
     pub fn set_message(&self, text: &str) {
-        self.message.set_text(text.trim());
-        self.message.set_visible(!text.trim().is_empty());
+        for l in [&self.message, &self.pass_message] {
+            l.set_text(text.trim());
+            l.set_visible(!text.trim().is_empty());
+        }
     }
 
     /// Can the screen be locked securely here (the session lock, or the
@@ -530,6 +527,42 @@ impl LockInner {
         self.stack.set_visible_child_name("pass");
         self.entry.grab_focus();
     }
+}
+
+/// The battery: how full, and whether it's charging (hidden without one).
+fn battery_row(shell: &Shell) -> gtk::Box {
+    let power = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    power.add_css_class("lock-power");
+    power.set_halign(gtk::Align::Center);
+    let power_icon = crate::icons::Icon::new(crate::icons::Glyph::Battery(0, false), 20);
+    let power_text = gtk::Label::new(None);
+    power.append(&power_icon.area);
+    power.append(&power_text);
+    let p = power.downgrade();
+    shell.on_status(move |st| {
+        let Some(power) = p.upgrade() else { return };
+        match st.battery {
+            Some((pct, plugged)) => {
+                power_icon.set(crate::icons::Glyph::Battery(pct, plugged));
+                power_text.set_text(&battery_text(pct, plugged));
+                power.set_visible(true);
+            }
+            None => power.set_visible(false),
+        }
+    });
+    power
+}
+
+/// "80% · Charging"
+fn battery_text(pct: u8, plugged: bool) -> String {
+    format!(
+        "{pct}% · {}",
+        match (plugged, pct >= 100) {
+            (true, true) => "Fully charged",
+            (true, false) => "Charging",
+            (false, _) => "Not charging",
+        }
+    )
 }
 
 fn key(lock: &Lock, k: Key) {
@@ -839,4 +872,17 @@ pub fn keyboard(on_key: Rc<dyn Fn(Key)>) -> gtk::Widget {
     }
     stack.set_visible_child_name("lower");
     stack.upcast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::battery_text;
+
+    #[test]
+    fn battery_line() {
+        assert_eq!(battery_text(80, true), "80% · Charging");
+        assert_eq!(battery_text(100, true), "100% · Fully charged");
+        assert_eq!(battery_text(42, false), "42% · Not charging");
+        assert_eq!(battery_text(100, false), "100% · Not charging");
+    }
 }

@@ -31,6 +31,8 @@ thread_local! {
         date: "full".into(),
     });
     static LABELS: RefCell<Vec<(glib::WeakRef<gtk::Label>, Kind)>> = const { RefCell::new(Vec::new()) };
+    /// the timer for the next minute
+    static TICK: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
 }
 
 /// strftime-style format for `kind` with the current settings.
@@ -58,7 +60,8 @@ fn format(kind: Kind) -> String {
 }
 
 fn update(label: &gtk::Label, kind: Kind) {
-    if let Ok(now) = glib::DateTime::now_local() {
+    // (the system's zone as it is now: Settings can change it)
+    if let Some(now) = crate::timedate::now() {
         if let Ok(s) = now.format(&format(kind)) {
             label.set_text(&s);
         }
@@ -105,12 +108,25 @@ pub fn bind(label: &gtk::Label, kind: Kind) {
 }
 
 fn tick() {
-    let sec = glib::DateTime::now_local()
+    let sec = crate::timedate::now()
         .map(|t| t.second())
         .unwrap_or(0)
         .clamp(0, 59) as u32;
-    let _ = glib::timeout_add_seconds_local_once(60 - sec, || {
+    let id = glib::timeout_add_seconds_local_once(60 - sec, || {
+        TICK.with(|t| t.borrow_mut().take());
         update_all();
         tick();
     });
+    TICK.with(|t| *t.borrow_mut() = Some(id));
+}
+
+/// The time or time zone was changed (Settings > Date & time, through
+/// `rusttouch --do clock`): show it now, and wait for the new minute.
+pub fn refresh() {
+    update_all();
+    let running = TICK.with(|t| t.borrow_mut().take());
+    if let Some(id) = running {
+        id.remove();
+        tick();
+    }
 }

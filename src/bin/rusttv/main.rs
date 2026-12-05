@@ -21,12 +21,16 @@ mod nm;
 #[path = "../../inhibit.rs"]
 #[allow(dead_code)]
 mod inhibit;
+// (RustTouch's too: the system's date, time and time zone)
+#[path = "../../timedate.rs"]
+mod timedate;
 
 mod airplay;
 mod appkbd;
 mod autologin;
 mod battery;
 mod config;
+mod datetime;
 mod home;
 mod icons;
 mod idle;

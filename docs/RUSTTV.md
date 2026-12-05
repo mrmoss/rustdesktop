@@ -318,6 +318,11 @@ browser, those services stream at up to 720p-1080p.
   RustTV's keyboard, given to sudo). Turning it **off** needs none (a polkit
   rule for the person at the TV). Anyone who turns the TV on then gets your
   account - see [Security](#security).
+* **Date & time** – the time zone (a region, then a place in it - long
+  lists have a Search row), the time set from the internet (on or off), or
+  the date and the time set by hand (which turns that off). Changed through
+  `timedatectl`; when the system wants an administrator's password for it,
+  it's asked for on RustTV's keyboard (given to sudo).
 * **Accent color**, **Background** – the focus outline and highlights;
   dark, black, an accent glow, or a picture (from `~/Pictures` or the
   system's wallpapers, dimmed).

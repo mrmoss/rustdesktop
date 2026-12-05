@@ -1,5 +1,5 @@
 //! Settings, all reachable with the remote: launchers, apps on the home
-//! screen, autologin, scale, auto suspend, updates, power.
+//! screen, autologin, date & time, scale, auto suspend, updates, power.
 
 use crate::config::{Launcher, BROWSERS, COLORS, PRESETS, SCALES};
 use crate::{autologin, keyboard, launch, sway, ui, Tv};
@@ -299,6 +299,11 @@ pub fn open(tv: &Tv) {
     );
     body.append(&auto);
     let t = tv.clone();
+    let (clock_b, clock_v) = ui::row("Date & time", &crate::datetime::summary(), move || {
+        crate::datetime::page(&t)
+    });
+    body.append(&clock_b);
+    let t = tv.clone();
     let (susp, susp_v) = ui::row("Auto suspend", &minutes_text(cfg.auto_suspend), move || {
         let cur = t.cfg().auto_suspend.to_string();
         let opts = [0u32, 15, 30, 60, 120, 240]
@@ -385,6 +390,7 @@ pub fn open(tv: &Tv) {
             w.set_text(&warn_text(c.battery_warn));
         }
         auto_v.set_text(&autologin_text(&autologin::state()));
+        clock_v.set_text(&crate::datetime::summary());
         susp_v.set_text(&minutes_text(c.auto_suspend));
         akbd_v.set_text(on_off(c.app_keyboard));
         poh_v.set_text(on_off(c.pause_on_home));

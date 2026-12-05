@@ -44,6 +44,7 @@ mod sway;
 mod sys;
 mod theme;
 mod tiling;
+mod timedate;
 mod tray;
 mod wl;
 

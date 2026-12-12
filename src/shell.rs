@@ -795,6 +795,10 @@ fn handle_event(shell: &Shell, ev: Event) {
                 *shell.inhibitor.borrow_mut() = sensors::inhibit_sleep();
             }
             shell.set_blank(false);
+            // the clocks' minute timer stood still while asleep: show the
+            // time now (the time set by hand, if waking reset the clock)
+            crate::clock::refresh();
+            restore_clock_later();
         }
         Event::TextInput(active) => {
             shell.im_active.set(active);
@@ -871,6 +875,7 @@ fn handle_event(shell: &Shell, ev: Event) {
             _ => {}
         },
         Event::Startup(st) => {
+            restore_clock_later();
             if !config::path().exists() {
                 // first run: write the file with the current radio states
                 let mut c = shell.cfg();
@@ -2893,6 +2898,16 @@ fn cycle(shell: &Shell, forward: bool) {
     if let Some(t) = pick.cloned() {
         shell.activate(&t);
     }
+}
+
+/// Some tablets reset the system clock when they wake up: if it has gone
+/// off the time set by hand in Settings, set it back (off the GTK thread;
+/// a few seconds in, after whatever resets it on waking has run).
+pub fn restore_clock_later() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(5));
+        crate::timedate::restore_set_time();
+    });
 }
 
 /// Things gestures and `rusttouch --do <name>` can do. Names match the

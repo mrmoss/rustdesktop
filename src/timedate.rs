@@ -425,7 +425,12 @@ pub fn set_zone(zone: &str, password: Option<&str>) -> Result<(), Error> {
 
 /// Set the clock from the internet, or not. Blocking.
 pub fn set_ntp(on: bool, password: Option<&str>) -> Result<(), Error> {
-    run(&["set-ntp", if on { "true" } else { "false" }], password)
+    run(&["set-ntp", if on { "true" } else { "false" }], password)?;
+    if on {
+        // the internet keeps the time now, not the one set by hand
+        forget_set_time();
+    }
+    Ok(())
 }
 
 /// Set the date and time by hand (local time, in the system's zone). Turns
@@ -439,7 +444,127 @@ pub fn set_time(
     if status().ntp {
         set_ntp(false, password)?;
     }
-    run(&["set-time", &datetime_arg(date, time)], password)
+    run(&["set-time", &datetime_arg(date, time)], password)?;
+    remember_set_time();
+    Ok(())
+}
+
+// ---- keeping the time set by hand
+//
+// Some tablets lose the time while they sleep: when they wake up, something
+// (a broken or unpowered hardware clock, a resume script running
+// `hwclock --hctosys`) puts the system clock back to some fixed time. So
+// when the time is set by hand, remember it together with how long the
+// machine had been running then (the kernel's boot-time clock, which counts
+// sleep and isn't moved when the date is changed). From those, the time it
+// should be now is known: the clocks show that whenever the system clock
+// has gone off it, and [`restore_set_time`] puts the system clock back.
+// It only holds until the next restart (the boot-time clock starts again).
+
+/// The system clock is "off" the remembered one by more than this (seconds):
+/// less isn't worth correcting (and can be the clocks' own rounding).
+const DRIFT: f64 = 90.0;
+
+/// ~/.local/state/rustdesktop/clock-set: "<boot id> <seconds since boot>
+/// <seconds since 1970>", written when the time is set by hand.
+fn set_time_file() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state"))
+        })?;
+    Some(base.join("rustdesktop").join("clock-set"))
+}
+
+/// This boot's id (a different one after a restart).
+fn boot_id() -> Option<String> {
+    let s = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    let s = s.trim();
+    (!s.is_empty()).then(|| s.to_string())
+}
+
+/// Seconds since the machine started, sleep included (/proc/uptime is the
+/// kernel's boot-time clock: setting the date doesn't move it).
+fn since_boot() -> Option<f64> {
+    let s = std::fs::read_to_string("/proc/uptime").ok()?;
+    s.split_whitespace().next()?.parse().ok()
+}
+
+fn wall_secs() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+/// The file's "<boot id> <since boot> <since 1970>" -> its parts.
+fn parse_set_time(text: &str) -> Option<(String, f64, f64)> {
+    let mut it = text.split_whitespace();
+    let boot = it.next()?.to_string();
+    let up: f64 = it.next()?.parse().ok()?;
+    let wall: f64 = it.next()?.parse().ok()?;
+    (up.is_finite() && wall.is_finite()).then_some((boot, up, wall))
+}
+
+/// Seconds to add to the system clock to get the time set by hand, given
+/// the remembered (boot, since boot, since 1970) and the same now. None:
+/// nothing to correct (another boot, or the clock is right).
+fn correction_from(saved: &(String, f64, f64), boot: &str, up: f64, wall: f64) -> Option<f64> {
+    let (sboot, sup, swall) = saved;
+    if sboot != boot || up < *sup {
+        return None;
+    }
+    let d = swall + (up - sup) - wall;
+    (d.abs() > DRIFT).then_some(d)
+}
+
+/// The time was just set by hand: remember it.
+pub fn remember_set_time() {
+    let (Some(p), Some(boot), Some(up)) = (set_time_file(), boot_id(), since_boot()) else {
+        return;
+    };
+    let wall = wall_secs();
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    // (written beside it, then moved over it: never half a file)
+    let tmp = p.with_extension("new");
+    if std::fs::write(&tmp, format!("{boot} {up:.3} {wall:.3}\n")).is_ok() {
+        let _ = std::fs::rename(&tmp, &p);
+    }
+}
+
+/// The time isn't kept by hand any more.
+pub fn forget_set_time() {
+    if let Some(p) = set_time_file() {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// Seconds to add to the system clock to get the time set by hand, when the
+/// system clock has gone off it (e.g. reset while the tablet slept).
+pub fn correction() -> Option<f64> {
+    let text = std::fs::read_to_string(set_time_file()?).ok()?;
+    let saved = parse_set_time(&text)?;
+    correction_from(&saved, &boot_id()?, since_boot()?, wall_secs())
+}
+
+/// The system clock has gone off the time set by hand: try to set it back
+/// (without asking for a password - where that needs one, the clocks show
+/// the right time anyway). Blocking.
+pub fn restore_set_time() {
+    if correction().is_none() {
+        return;
+    }
+    let Some(now) = now() else { return };
+    let Ok(arg) = now.format("%Y-%m-%d %H:%M:%S") else {
+        return;
+    };
+    match run(&["set-time", arg.as_str()], None) {
+        Ok(()) => eprintln!("rusttouch: the clock had been reset - put back to {arg}"),
+        Err(e) => eprintln!("rusttouch: the clock had been reset - showing {arg} ({e})"),
+    }
 }
 
 /// Overwrite a password in memory (zeros are still valid text).
@@ -465,14 +590,34 @@ pub fn local_tz() -> gtk::glib::TimeZone {
     gtk::glib::TimeZone::local()
 }
 
-/// Now, in the system's current zone.
+/// Now, in the system's current zone - the time set by hand, if the system
+/// clock has gone off it since (see [`correction`]).
 pub fn now() -> Option<gtk::glib::DateTime> {
-    gtk::glib::DateTime::now(&local_tz()).ok()
+    let n = gtk::glib::DateTime::now(&local_tz()).ok()?;
+    match correction() {
+        Some(d) => n.add_seconds(d).ok(),
+        None => Some(n),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_time_kept() {
+        let saved = parse_set_time("abc 100.000 1800000000.000\n").unwrap();
+        assert_eq!(saved, ("abc".to_string(), 100.0, 1_800_000_000.0));
+        // an hour later, clock still right: nothing to correct
+        assert_eq!(correction_from(&saved, "abc", 3700.0, 1_800_003_600.0), None);
+        // reset back a day while it slept: a day forward
+        let d = correction_from(&saved, "abc", 3700.0, 1_799_917_200.0).unwrap();
+        assert!((d - 86_400.0).abs() < 1e-6);
+        // another boot: not known any more
+        assert_eq!(correction_from(&saved, "xyz", 3700.0, 1_799_917_200.0), None);
+        assert_eq!(parse_set_time("abc 1"), None);
+        assert_eq!(parse_set_time("abc x 1"), None);
+    }
 
     #[test]
     fn show_output() {

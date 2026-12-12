@@ -9,6 +9,12 @@ The version is in `Cargo.toml` and shows in Settings → About.
   date and time set by hand. Through `timedatectl`; when the system wants an
   administrator's password for a change, it's asked for (and given to sudo).
   The clocks follow a new time zone without logging out.
+- A time set by hand is kept when the tablet sleeps: some tablets reset the
+  system clock when they wake (it came back as 23:59). The set time is
+  remembered against the kernel's boot-time clock (which counts sleep), the
+  clocks show it whenever the system clock has gone off it, and RustTouch
+  sets the system clock back on waking (where that needs no password). Until
+  the next restart. The clocks also update straight away on waking.
 - RustTouch's lock screen: while you type your password, the date, the
   battery and your lock screen message stay at the top, with the time.
 

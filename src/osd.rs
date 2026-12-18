@@ -11,7 +11,8 @@ use gtk::prelude::*;
 use crate::icons::{Glyph, Icon};
 use crate::layer::{self, Anchors, KeyboardMode, Layer, Zone};
 
-/// Called with (volume or brightness, 0..100) when the popup is slid.
+/// Called with (volume or brightness, 0..100 - volume up to
+/// `sys::volume_max()`) when the popup is slid.
 type OnSet = Rc<RefCell<Option<Rc<dyn Fn(Glyph, f64)>>>>;
 
 pub struct Osd {
@@ -115,7 +116,12 @@ impl Osd {
                     if force || now - last_sent.get() > 60_000 {
                         last_sent.set(now);
                         if let Some(f) = on_set.borrow().clone() {
-                            f(glyph.get(), (frac * 100.0).round());
+                            let max = if glyph.get() == Glyph::Volume {
+                                crate::sys::volume_max()
+                            } else {
+                                100.0
+                            };
+                            f(glyph.get(), (frac * max).round());
                         }
                     }
                 })

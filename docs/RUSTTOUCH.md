@@ -228,6 +228,7 @@ Swipe down and tap **Settings**. The search box at the top finds a setting by na
 - **Power & screen**: when the screen turns off, what the power button does, the low battery warning (when, and sound or just a popup)
 - **Keyboard**: size, layout in landscape, colors, whether it opens by itself, how fast the text cursor blinks
 - **Network**: Wi-Fi and Bluetooth
+- **Sound**: volume boost (let the volume go past 100%, up to 150% - louder, but it can distort), and the speakers and microphone list
 
 Everything is also saved in one text file, `~/.config/rusttouch/rusttouch.conf`, if you prefer
 to edit it by hand. RustTouch picks up changes as soon as you save.

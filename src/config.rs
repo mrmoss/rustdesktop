@@ -119,6 +119,11 @@ pub const KEYS: &[Key] = &[
         help: "double press: same choices (anything but nothing delays the short press by 0.3s)",
     },
     Key {
+        name: "volume_boost",
+        default: "off",
+        help: "on | off  (let the volume go past 100%, up to 150% - louder than the speakers' own maximum, but it can distort)",
+    },
+    Key {
         name: "mirror_fit",
         default: "fit",
         help: "fit | fill | exact  (how other screens show the copy: whole picture with black bars, filled edge to edge with the overflow cut off, or sharp pixel-exact size)",

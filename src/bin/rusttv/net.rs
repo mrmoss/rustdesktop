@@ -376,6 +376,14 @@ pub fn volume() -> Option<(u32, bool)> {
     Some(((v * 100.0).round() as u32, rest.contains("MUTED")))
 }
 
+/// Bring the volume down to `pct` if it's louder (Volume boost turned off).
+pub fn cap_volume(pct: u32) {
+    if volume().is_some_and(|(v, _)| v > pct) {
+        let v = format!("{:.2}", pct as f64 / 100.0);
+        let _ = run_capture(2, "wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &v]);
+    }
+}
+
 pub fn set_volume(pct: u32) {
     let v = format!("{:.2}", (pct as f64 / 100.0).clamp(0.0, 1.5));
     let _ = run_capture(2, "wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &v]);

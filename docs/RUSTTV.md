@@ -305,7 +305,8 @@ browser, those services stream at up to 720p-1080p.
 * **AirPlay** – see [AirPlay](#airplay).
 * **Wi-Fi**, **Bluetooth**, **Sound** – networks (passwords typed with the
   remote), Bluetooth devices (remotes, game pads, headphones, speakers),
-  the volume and which output/input to use. Need NetworkManager, BlueZ
+  the volume, volume boost (past 100%, up to 150%; on to start with) and
+  which output/input to use. Need NetworkManager, BlueZ
   and WirePlumber (Ubuntu has them).
 * **Screens** – with more than one, which one RustTV is on; the others
   show a copy (needs `wl-mirror`); each screen's resolution.

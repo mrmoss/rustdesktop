@@ -338,7 +338,23 @@ fn volume() -> Option<f64> {
     // "Volume: 0.40" or "Volume: 0.40 [MUTED]"
     let s = output("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"])?;
     let v: f64 = s.split_whitespace().nth(1)?.parse().ok()?;
-    Some((v * 100.0).min(100.0))
+    Some((v * 100.0).min(volume_max()))
+}
+
+/// The loudest the volume goes, in percent: 100, or 150 with the
+/// `volume_boost` setting (over-amplified past the device's own maximum -
+/// louder, but it can distort).
+static VOLUME_MAX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+pub const VOLUME_BOOST_MAX: f64 = 150.0;
+
+pub fn set_volume_boost(on: bool) {
+    let max = if on { VOLUME_BOOST_MAX as u32 } else { 100 };
+    VOLUME_MAX.store(max, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn volume_max() -> f64 {
+    f64::from(VOLUME_MAX.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 // ---------------------------------------------------------------- brightness
@@ -721,7 +737,7 @@ pub fn toggle_mute() {
 }
 
 pub fn set_volume(pct: f64) {
-    let v = format!("{:.2}", (pct / 100.0).clamp(0.0, 1.0));
+    let v = format!("{:.2}", (pct.clamp(0.0, volume_max()) / 100.0));
     run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &v]);
 }
 

@@ -115,7 +115,7 @@ impl Osd {
         } else {
             "🔊"
         });
-        // (up to 150% is allowed: the bar shows 0..100, the number the rest)
+        // (up to 150% with Volume boost: the bar shows 0..100, the number the rest)
         self.bar.set_value(if muted { 0.0 } else { level.min(1.0) });
         self.pct.set_text(&if muted {
             "Muted".to_string()
@@ -139,9 +139,12 @@ fn parse(out: &str) -> Option<(f64, bool)> {
 }
 
 /// Change the volume ("volume-up", "volume-down", "mute") and show it.
+/// Up to 150% with Settings > Sound > Volume boost, else 100%.
 pub fn volume(action: &str) {
+    let boost = crate::with_tv_ret(|t| t.cfg().volume_boost).unwrap_or(true);
+    let limit = if boost { "1.5" } else { "1.0" };
     let args: Vec<&str> = match action {
-        "volume-up" => vec!["set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", "5%+"],
+        "volume-up" => vec!["set-volume", "-l", limit, "@DEFAULT_AUDIO_SINK@", "5%+"],
         "volume-down" => vec!["set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"],
         _ => vec!["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
     };

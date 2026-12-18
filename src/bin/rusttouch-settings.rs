@@ -443,6 +443,7 @@ const PAGES: &[(&str, &str, PageFn)] = &[
     ("Keyboard", "On-screen keyboard", keyboard),
     ("Mouse & touchpad", "Scroll direction, pointer", mouse),
     ("Network", "Wi-Fi, Bluetooth", network),
+    ("Sound", "Volume boost, speakers and mic", sound),
     ("About", "Version, files", about),
 ];
 
@@ -593,6 +594,16 @@ const SEARCH: &[(&str, &str, &str)] = &[
         "caret blink speed fast slow",
     ),
     ("Bluetooth", "Network", "headphones speaker pair"),
+    (
+        "Volume boost (up to 150%)",
+        "Sound",
+        "audio loud louder overamplification over-amplification amplify 100% quiet speakers",
+    ),
+    (
+        "Speakers and microphone",
+        "Sound",
+        "audio output input device headphones headset mic",
+    ),
     ("Version and log file", "About", "config file help"),
 ];
 
@@ -1561,6 +1572,29 @@ fn network(_: &Rc<Ctx>) -> gtk::Widget {
                 "Advanced network settings",
                 Some("VPNs, fixed addresses and the like (needs nm-connection-editor)"),
                 &more,
+            )],
+        ),
+    ])
+}
+
+fn sound(_: &Rc<Ctx>) -> gtk::Widget {
+    let cfg = Config::load();
+    page(&[
+        group(
+            "Volume",
+            &[switch_row(
+                &cfg,
+                "volume_boost",
+                "Volume boost",
+                Some("Let the volume go past 100%, up to 150%. Louder than the speakers' own maximum, but loud sound can crackle or distort"),
+            )],
+        ),
+        group(
+            "Devices",
+            &[row(
+                "Speakers and microphone",
+                Some("Choose where sound plays and records - the same list as › by the volume slider"),
+                &list_button("audio-list"),
             )],
         ),
     ])

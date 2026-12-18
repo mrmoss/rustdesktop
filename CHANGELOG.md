@@ -4,6 +4,15 @@ The version is in `Cargo.toml` and shows in Settings → About.
 
 ## Unreleased
 
+- **Volume boost** (over-amplification): a setting to let the volume go past
+  100%, up to 150% - louder than the speakers' own maximum, though loud sound
+  can distort. RustTouch: Settings → Sound (new page, with the speakers and
+  mic list too) or `volume_boost = on`; off to start with. The volume slider,
+  the volume buttons and their popup all go up to 150% with it on, and
+  turning it off brings anything louder back to 100%. RustTV: Settings →
+  Sound → Volume boost; on to start with (RustTV already went to 150%), and
+  off keeps the remote's volume at 100% or below.
+
 - **Date & time** in Settings, in RustTouch and RustTV: the time zone (a
   region, then a place), the time set from the internet on or off, and the
   date and time set by hand. Through `timedatectl`; when the system wants an

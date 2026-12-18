@@ -205,6 +205,7 @@ pub fn screen_size() -> (i32, i32, i32, i32) {
 }
 
 pub fn build(app: &gtk::Application, cfg: Config) -> Shell {
+    sys::set_volume_boost(cfg.on("volume_boost"));
     let layered = layer::supported();
     if !layered {
         eprintln!("rusttouch: layer-shell not available -> windowed (phone emulator) mode");
@@ -999,13 +1000,14 @@ fn repeat_key(shell: &Shell, code: u16, down: bool, step: f64) {
     let volume = code == power::KEY_VOLUMEUP || code == power::KEY_VOLUMEDOWN;
     let apply = move |s: &Shell| {
         if volume {
-            let v = (s.volume_level() + step).clamp(0.0, 100.0);
+            let max = sys::volume_max();
+            let v = (s.volume_level() + step).clamp(0.0, max);
             s.volume_now.set(Some(v));
             sys::set_volume(v);
             for f in s.volume_listeners.borrow().iter() {
                 f(v);
             }
-            s.osd.show(Glyph::Volume, v / 100.0, "");
+            s.osd.show(Glyph::Volume, v / max, "");
         } else {
             let b = (sys::brightness().unwrap_or(50.0) + step).clamp(0.0, 100.0);
             sys::set_brightness(b);
@@ -1174,6 +1176,18 @@ fn reload_config(shell: &Shell) {
     }
     if changed("screen_off_after") || changed("sleep_after") {
         shell.restart_idle();
+    }
+    if changed("volume_boost") {
+        sys::set_volume_boost(new.on("volume_boost"));
+        // boost turned off while louder than 100%: back down to 100%
+        if shell.volume_level() > sys::volume_max() {
+            let v = sys::volume_max();
+            shell.volume_now.set(Some(v));
+            sys::set_volume(v);
+            for f in shell.volume_listeners.borrow().iter() {
+                f(v);
+            }
+        }
     }
     if changed("mouse_natural_scroll") {
         crate::tiling::set_pointer(shell, shell_output_name().as_deref());
@@ -2972,6 +2986,8 @@ pub fn do_action(shell: &Shell, name: &str) {
         // Settings > Network: the same lists as holding the tiles
         "wifi-list" => shell.open_list(crate::netlist::Kind::Wifi),
         "bluetooth-list" => shell.open_list(crate::netlist::Kind::Bluetooth),
+        // Settings > Sound: the speakers / mic list (› by the volume slider)
+        "audio-list" => shell.open_list(crate::netlist::Kind::Audio),
         // Settings > Power > "Try it"
         "battery-test" => {
             let pct = shell.status().battery.map(|b| b.0).unwrap_or(15);

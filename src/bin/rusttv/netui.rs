@@ -434,6 +434,19 @@ pub fn sound_page(tv: &Tv) {
                         last.2 = Some(mv.downgrade());
                     }
                 });
+                // past 100% (up to 150%): louder, but it can distort
+                let (t2, r2) = (t.clone(), reload.clone());
+                let boost_text = |on: bool| if on { "On (up to 150%)" } else { "Off" };
+                let (b, _) = ui::row("Volume boost", boost_text(t.cfg().volume_boost), move || {
+                    t2.change(|c| c.volume_boost = !c.volume_boost);
+                    let r = r2.clone();
+                    if t2.cfg().volume_boost {
+                        r(false);
+                    } else {
+                        in_background(|| net::cap_volume(100), move |_| r(false));
+                    }
+                });
+                body.append(&b);
             } else {
                 note_row(body, "No sound system found (WirePlumber)");
             }

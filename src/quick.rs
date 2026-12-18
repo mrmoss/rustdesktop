@@ -803,6 +803,13 @@ pub fn build(shell: &Shell) -> (gtk::Box, gtk::Box) {
             match s.status().volume {
                 Some(_) => {
                     vol_row.set_visible(true);
+                    // up to 150% with volume_boost (a mark where 100% is)
+                    let max = sys::volume_max();
+                    vol.set_range(0.0, max);
+                    vol.clear_marks();
+                    if max > 100.0 {
+                        vol.add_mark(100.0, gtk::PositionType::Bottom, None);
+                    }
                     vol.set_value(s.volume_level());
                 }
                 None => vol_row.set_visible(false),

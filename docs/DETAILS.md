@@ -46,6 +46,7 @@ keyboard_auto = on
 keyboard_program = auto      # auto | wvkbd | squeekboard (next login)
 screen_off_after = 120       # seconds, 0 = never
 lock_on_screen_off = on
+volume_boost = off           # on: the volume goes up to 150% (over-amplified)
 sleep_after = 600            # seconds, 0 = never
 power_button = sleep         # sleep | lock | screen_off | menu | poweroff | nothing
 power_button_hold = menu

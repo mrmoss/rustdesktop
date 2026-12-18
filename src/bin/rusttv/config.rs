@@ -75,6 +75,9 @@ pub struct Config {
     pub app_keyboard: bool,
     /// going home pauses what's playing
     pub pause_on_home: bool,
+    /// the volume may go past 100%, up to 150% (over-amplified: louder, but
+    /// it can distort)
+    pub volume_boost: bool,
     /// what the remote's power button does: "suspend", "menu", "poweroff",
     /// "nothing"
     pub power_button: String,
@@ -415,6 +418,7 @@ impl Default for Config {
             resolutions: Vec::new(),
             app_keyboard: true,
             pause_on_home: true,
+            volume_boost: true,
             power_button: "suspend".into(),
             // (off to start with: it's a network service - turn it on in
             // Settings > AirPlay)
@@ -519,6 +523,7 @@ impl Config {
             main_output: str_of(&v, "main_output"),
             app_keyboard: v["app_keyboard"].as_bool().unwrap_or(true),
             pause_on_home: v["pause_on_home"].as_bool().unwrap_or(true),
+            volume_boost: v["volume_boost"].as_bool().unwrap_or(true),
             power_button: Some(str_of(&v, "power_button"))
                 .filter(|p| crate::settings::POWER_BUTTON.iter().any(|x| x.0 == p))
                 .unwrap_or_else(|| "suspend".into()),
@@ -570,6 +575,7 @@ impl Config {
             "main_output": self.main_output,
             "app_keyboard": self.app_keyboard,
             "pause_on_home": self.pause_on_home,
+            "volume_boost": self.volume_boost,
             "power_button": self.power_button,
             "airplay": self.airplay,
             "airplay_name": self.airplay_name,

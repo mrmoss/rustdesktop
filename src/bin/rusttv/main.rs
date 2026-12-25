@@ -16,6 +16,13 @@ mod audio;
 #[allow(dead_code)]
 #[path = "../../nm.rs"]
 mod nm;
+// (RustTouch's: the Bluetooth device list, with batteries and kinds)
+#[path = "../../btdev.rs"]
+mod btdev;
+// (RustTouch's icons: the Bluetooth devices' pictures)
+#[allow(dead_code)]
+#[path = "../../icons.rs"]
+mod glyphs;
 // (RustTouch's: what keeps the screen on - org.freedesktop.ScreenSaver for
 // Chromium, MPRIS, systemd's idle inhibitors)
 #[path = "../../inhibit.rs"]

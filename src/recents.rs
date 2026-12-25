@@ -107,8 +107,10 @@ pub fn build(shell: &Shell) -> gtk::Box {
     let drag: Rc<RefCell<Drag>> = Rc::new(RefCell::new(Drag::default()));
     let rebuild_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
 
+    // how many cards showed last time (closing the last one goes home)
+    let shown = Rc::new(Cell::new(0usize));
     let rebuild: Rc<dyn Fn()> = {
-        let (s, row, scroll, empty, clear, drag, slot) = (
+        let (s, row, scroll, empty, clear, drag, slot, shown) = (
             shell.clone(),
             row.clone(),
             scroll.clone(),
@@ -116,6 +118,7 @@ pub fn build(shell: &Shell) -> gtk::Box {
             clear.clone(),
             drag.clone(),
             rebuild_slot.clone(),
+            shown.clone(),
         );
         Rc::new(move || {
             while let Some(c) = row.first_child() {
@@ -155,6 +158,14 @@ pub fn build(shell: &Shell) -> gtk::Box {
                 }
             }
             let none = count == 0;
+            // You closed the last window (flicked away, ✕, or it closed
+            // itself while recents showed): nothing left here - go home, the
+            // way Close all does.
+            let before = shown.replace(count);
+            if none && before > 0 && s.recents.is_open() {
+                s.hide_all();
+                s.show_home();
+            }
             scroll.set_visible(!none);
             clear.set_visible(!none);
             empty.set_visible(none);
@@ -188,7 +199,11 @@ pub fn build(shell: &Shell) -> gtk::Box {
     });
     let r = rebuild.clone();
     let sc = scroll.clone();
+    let sh = shown.clone();
     shell.recents.on_open(move || {
+        // (a fresh look: windows that closed while recents was away don't
+        // count as you closing the last one)
+        sh.set(0);
         r();
         // start at the most recent card (right end), once laid out
         let sc2 = sc.clone();

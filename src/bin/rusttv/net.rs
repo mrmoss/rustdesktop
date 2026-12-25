@@ -147,57 +147,11 @@ pub fn wifi_forget(net: &WifiNet) {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct BtDevice {
-    pub mac: String,
-    pub name: String,
-    pub paired: bool,
-    pub connected: bool,
-}
+pub use crate::btdev::BtDevice;
 
+/// The Bluetooth devices (after a scan, with `scan`): see btdev.rs.
 pub fn bt_list(scan: bool) -> Vec<BtDevice> {
-    if scan {
-        let _ = run_capture(10, "bluetoothctl", &["--timeout", "8", "scan", "on"]);
-    }
-    let out = run_capture(5, "bluetoothctl", &["devices"]).1;
-    let mut devs: Vec<BtDevice> = out
-        .lines()
-        .filter_map(|l| {
-            let mut it = l.splitn(3, ' ');
-            (it.next()? == "Device").then_some(())?;
-            let mac = it.next()?.to_string();
-            let name = it.next().unwrap_or("").trim().to_string();
-            Some((mac, name))
-        })
-        .map(|(mac, name)| {
-            let info = run_capture(3, "bluetoothctl", &["info", &mac]).1;
-            // the nickname (Alias) if one is set
-            let name = bt_field(&info, "Alias")
-                .map(str::to_string)
-                .filter(|a| !a.is_empty())
-                .unwrap_or(name);
-            // (shown on one line: no line breaks or other control
-            // characters from a device's name)
-            let name: String = name.chars().filter(|c| !c.is_control()).collect();
-            BtDevice {
-                paired: bt_field(&info, "Paired") == Some("yes"),
-                connected: bt_field(&info, "Connected") == Some("yes"),
-                name: if name.is_empty() || name.replace('-', ":") == mac {
-                    mac.clone()
-                } else {
-                    name
-                },
-                mac,
-            }
-        })
-        .collect();
-    devs.sort_by(|a, b| {
-        b.connected
-            .cmp(&a.connected)
-            .then(b.paired.cmp(&a.paired))
-            .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
-    devs
+    crate::btdev::list(scan)
 }
 
 /// Tap on a device: disconnect if connected, else (pair, trust and) connect.

@@ -316,6 +316,10 @@ pub fn kind(nl: &List) -> Kind {
 
 pub fn open(nl: &List, kind: Kind) {
     nl.kind.set(kind);
+    // as tall as the pull-down has room for (the rest scrolls), not a
+    // little window onto a long list of devices
+    let (_, _, _, sh) = crate::shell::screen_size();
+    nl.scroll.set_max_content_height((sh - 300).max(360));
     nl.connecting.borrow_mut().take();
     sync_power(nl);
     nl.title.set_text(match kind {
@@ -402,6 +406,19 @@ fn row(
     forget: Option<Box<dyn Fn()>>,
     rename: Option<BtDevice>,
 ) -> gtk::ListBoxRow {
+    row_with(nl, glyph, name, sub, forget, rename, None)
+}
+
+/// A row with something more under its two lines (a device's batteries).
+fn row_with(
+    nl: &List,
+    glyph: Glyph,
+    name: &str,
+    sub: &str,
+    forget: Option<Box<dyn Fn()>>,
+    rename: Option<BtDevice>,
+    extra: Option<gtk::Widget>,
+) -> gtk::ListBoxRow {
     let hb = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     hb.add_css_class("qs-list-row");
     hb.append(&Icon::new(glyph, 20).area);
@@ -415,6 +432,10 @@ fn row(
     s.add_css_class("qs-sub");
     vb.append(&t);
     vb.append(&s);
+    if let Some(x) = extra {
+        x.set_margin_top(3);
+        vb.append(&x);
+    }
     hb.append(&vb);
     if let Some(dev) = rename {
         let e = gtk::Button::with_label("✎");
@@ -565,7 +586,9 @@ fn render(nl: &List) {
                     None
                 };
                 let rename = d.paired.then(|| d.clone());
-                let r = row(nl, Glyph::Bluetooth, &d.name, sub, forget, rename);
+                let batt = crate::icons::battery_strip(&d, 14).map(|b| b.upcast());
+                let glyph = crate::icons::device(d.kind);
+                let r = row_with(nl, glyph, &d.name, sub, forget, rename, batt);
                 mark(&r, d.connected, connecting);
                 nl.list.append(&r);
             }

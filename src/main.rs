@@ -13,6 +13,7 @@
 mod anim;
 mod apps;
 mod audio;
+mod btdev;
 mod autostart;
 mod bars;
 mod clock;

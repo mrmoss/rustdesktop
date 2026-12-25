@@ -278,15 +278,28 @@ pub fn bluetooth_page(tv: &Tv) {
                 note_row(body, "None yet - Search for devices");
             }
             for d in devs {
-                let value = if d.connected {
+                let state = if d.connected {
                     "Connected"
                 } else if d.paired {
                     "Paired"
                 } else {
                     ""
                 };
+                // with its batteries: "Connected · L 90% · R 80% · Case 50%"
+                let batt = d.battery_text();
+                let value = match (state.is_empty(), batt.is_empty()) {
+                    (_, true) => state.to_string(),
+                    (true, false) => batt,
+                    (false, false) => format!("{state} · {batt}"),
+                };
                 let (t2, r2, d2) = (t.clone(), reload.clone(), d.clone());
-                let (b, _) = ui::row(&d.name, value, move || bt_menu(&t2, &d2, r2.clone()));
+                let (b, v) = ui::row(&d.name, &value, move || bt_menu(&t2, &d2, r2.clone()));
+                v.set_max_width_chars(48);
+                // what kind of device it is, as a little picture
+                if let Some(h) = b.child().and_downcast::<gtk::Box>() {
+                    let icon = crate::glyphs::Icon::new(crate::glyphs::device(d.kind), 34);
+                    h.prepend(&icon.area);
+                }
                 if d.connected {
                     b.add_css_class("current");
                 }

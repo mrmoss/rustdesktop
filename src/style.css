@@ -87,6 +87,7 @@ button.qs-tile:active:not(:checked) { background-color: @rd_tile_bg; }
 button.qs-tile:checked:active { background-color: @rd_accent; }
 .qs-title { font-weight: 700; }
 .qs-sub { font-size: 12px; opacity: 0.8; }
+.bt-batt { font-size: 12px; opacity: 0.85; }
 .qs-slider { padding: 0 6px; }
 .qs-slider scale trough { min-height: 12px; border-radius: 6px; }
 .qs-slider scale highlight { background: @rd_accent; border-radius: 6px; }

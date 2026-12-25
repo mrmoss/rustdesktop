@@ -4,6 +4,24 @@ The version is in `Cargo.toml` and shows in Settings → About.
 
 ## Unreleased
 
+- **Bluetooth devices show what they are and their battery.** Each device
+  in the list gets a little picture of its kind - earbuds, headphones, a
+  speaker, mouse, keyboard, game pad, pen, phone, computer, watch, screen
+  (the Bluetooth sign when it doesn't say) - and its battery when it reports
+  one. AirPods and Beats show each bud and the case on their own (a bud
+  and a battery each, like a phone shows them), read from what they
+  announce while the list scans - open the case near the screen. RustTouch
+  draws them under the device's name; RustTV shows the picture and "L 90% ·
+  R 80% · Case 50%" ("+": charging). Shared code: `src/btdev.rs`.
+- Bluetooth list: devices with a name (one you gave it, or its own) come
+  before the ones that are only an address, after the connected and paired
+  ones.
+- RustTouch's Bluetooth (and Wi-Fi) list is as tall as the pull-down has
+  room for, and scrolls for the rest - it was a short box with most of a
+  long list of devices out of sight.
+- RustTouch: flicking away (or ✕-ing) the last window in recents goes to the
+  home screen, like Close all, instead of leaving "No recent apps" up.
+
 - **Volume boost** (over-amplification): a setting to let the volume go past
   100%, up to 150% - louder than the speakers' own maximum, though loud sound
   can distort. RustTouch: Settings → Sound (new page, with the speakers and

@@ -117,6 +117,13 @@ fn field<'a>(info: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
+/// BlueZ's battery level in a device's `bluetoothctl info` (0..100).
+pub fn battery_of(info: &str) -> Option<u8> {
+    field(info, "Battery Percentage")
+        .and_then(number)
+        .and_then(|n| u8::try_from(n.clamp(0, 100)).ok())
+}
+
 /// "0x5a (90)" / "0xffffffc4 (-60)" / "90": the number.
 fn number(v: &str) -> Option<i64> {
     if let (Some(a), Some(b)) = (v.find('('), v.rfind(')')) {
@@ -371,9 +378,7 @@ pub fn list(scan: bool) -> Vec<BtDevice> {
             connected: field(&info, "Connected") == Some("yes"),
             named: !is_address,
             kind: kind_of(&info, &name, product),
-            battery: field(&info, "Battery Percentage")
-                .and_then(number)
-                .and_then(|n| u8::try_from(n.clamp(0, 100)).ok()),
+            battery: battery_of(&info),
             parts: Vec::new(),
             name,
             mac,

@@ -47,7 +47,7 @@ pub fn status_row(shell: &Shell, with_tray: bool) -> gtk::Box {
 
         wifi.area.set_visible(st.wifi_on.is_some());
         wifi.set(Glyph::Wifi(match (st.wifi_on, st.ssid.is_some()) {
-            (Some(true), true) => 3,
+            (Some(true), true) => st.wifi_signal.map_or(3, sys::wifi_bars),
             (Some(true), false) => 1,
             _ => 0,
         }));

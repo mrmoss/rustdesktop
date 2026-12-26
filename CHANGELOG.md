@@ -4,6 +4,11 @@ The version is in `Cargo.toml` and shows in Settings → About.
 
 ## Unreleased
 
+- Pull-down menu: the Bluetooth tile shows the connected device's battery
+  after its name, and the Wi-Fi tile shows the network's signal strength
+  (its bars and a percent) after the network's name. The top bar's Wi-Fi
+  icon shows the signal's bars too.
+
 - **Bluetooth devices show what they are and their battery.** Each device
   in the list gets a little picture of its kind - earbuds, headphones, a
   speaker, mouse, keyboard, game pad, pen, phone, computer, watch, screen

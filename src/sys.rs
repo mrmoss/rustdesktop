@@ -14,9 +14,13 @@ use std::process::{Child, Command, Stdio};
 pub struct Status {
     pub wifi_on: Option<bool>,
     pub ssid: Option<String>,
+    /// the connected network's signal strength, 0..100
+    pub wifi_signal: Option<u8>,
     pub bt_on: Option<bool>,
     /// name of a connected Bluetooth device
     pub bt_connected: Option<String>,
+    /// that device's battery (0..100), when it says
+    pub bt_battery: Option<u8>,
     /// (percent, charging)
     pub battery: Option<(u8, bool)>,
     /// 0..100
@@ -166,11 +170,18 @@ fn config_dir() -> Option<PathBuf> {
 
 /// Blocking - call from a worker thread (see shell::refresh_status).
 pub fn read_status() -> Status {
+    let ssid = ssid();
+    let (bt_connected, bt_battery) = match bt_connected() {
+        Some((name, batt)) => (Some(name), batt),
+        None => (None, None),
+    };
     Status {
         wifi_on: wifi_on(),
-        ssid: ssid(),
+        wifi_signal: ssid.as_ref().and_then(|_| wifi_signal()),
+        ssid,
         bt_on: bt_on(),
-        bt_connected: bt_connected(),
+        bt_connected,
+        bt_battery,
         battery: battery(),
         volume: volume(),
     }
@@ -194,6 +205,32 @@ fn ssid() -> Option<String> {
             None
         }
     })
+}
+
+/// The connected network's signal (0..100), from the last scan (no new one).
+fn wifi_signal() -> Option<u8> {
+    let s = output(
+        "nmcli",
+        &["-t", "-f", "ACTIVE,SIGNAL", "device", "wifi", "list", "--rescan", "no"],
+    )?;
+    parse_wifi_signal(&s)
+}
+
+/// "no:40\nyes:72\n" -> 72
+fn parse_wifi_signal(s: &str) -> Option<u8> {
+    s.lines().find_map(|l| {
+        let (active, sig) = l.split_once(':')?;
+        (active == "yes").then(|| sig.trim().parse::<u8>().ok().map(|v| v.min(100)))?
+    })
+}
+
+/// Signal strength as the Wi-Fi icon's bars (1..3), like the network list.
+pub fn wifi_bars(signal: u8) -> u8 {
+    match signal {
+        0..=30 => 1,
+        31..=60 => 2,
+        _ => 3,
+    }
 }
 
 fn bt_on() -> Option<bool> {
@@ -233,23 +270,22 @@ fn read_trim(p: &Path) -> Option<String> {
 
 /// The laptop's own battery: skips pen/mouse/keyboard batteries
 /// (scope=Device), which often report 0%.
-/// First connected device's name ("devices Connected" needs BlueZ >= 5.65).
-fn bt_connected() -> Option<String> {
+/// First connected device's name and battery ("devices Connected" needs
+/// BlueZ >= 5.65).
+fn bt_connected() -> Option<(String, Option<u8>)> {
     let s = output("bluetoothctl", &["devices", "Connected"])?;
     s.lines().find_map(|l| {
         let mut it = l.splitn(3, ' ');
         (it.next()? == "Device").then_some(())?;
         let mac = it.next()?;
         let fallback = it.next().unwrap_or("device").trim().to_string();
+        let info = output("bluetoothctl", &["info", mac]).unwrap_or_default();
         // prefer the nickname
-        let alias = output("bluetoothctl", &["info", mac]).and_then(|info| {
-            info.lines().find_map(|l| {
-                l.trim()
-                    .strip_prefix("Alias:")
-                    .map(|a| a.trim().to_string())
-            })
-        });
-        Some(alias.filter(|a| !a.is_empty()).unwrap_or(fallback))
+        let alias = bt_field(&info, "Alias").map(str::to_string);
+        let name = alias.filter(|a| !a.is_empty()).unwrap_or(fallback);
+        // (on one line: no line breaks from a device's name)
+        let name: String = name.chars().filter(|c| !c.is_control()).collect();
+        Some((name, crate::btdev::battery_of(&info)))
     })
 }
 
@@ -1115,5 +1151,18 @@ pub fn logout() {
         run("loginctl", &["terminate-session", &id]);
     } else {
         std::process::exit(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn wifi_signal_of_the_active_network() {
+        assert_eq!(super::parse_wifi_signal("no:40\nyes:72\nno:90\n"), Some(72));
+        assert_eq!(super::parse_wifi_signal("no:40\n"), None);
+        assert_eq!(super::parse_wifi_signal(""), None);
+        assert_eq!(super::wifi_bars(72), 3);
+        assert_eq!(super::wifi_bars(45), 2);
+        assert_eq!(super::wifi_bars(10), 1);
     }
 }

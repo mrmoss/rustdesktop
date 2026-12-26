@@ -16,7 +16,12 @@ use crate::sys;
 
 struct Tile {
     button: gtk::ToggleButton,
+    icon: Icon,
     sub: gtk::Label,
+    /// after the subtitle, never cut off: a battery, a signal strength
+    extra: gtk::Box,
+    extra_icon: Icon,
+    extra_text: gtk::Label,
     /// round frame around the button: everything drawn inside it (the
     /// theme's pressed look, the hold glow) is clipped to the rounded corners
     frame: gtk::Box,
@@ -39,8 +44,32 @@ fn tile_content(icon: Glyph, title: &str) -> (gtk::Box, gtk::Label) {
     (vb, sub)
 }
 
-fn toggle_tile(icon: Glyph, title: &str) -> Tile {
-    let (content, sub) = tile_content(icon, title);
+fn toggle_tile(glyph: Glyph, title: &str) -> Tile {
+    let vb = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let icon = Icon::new(glyph, 22);
+    icon.area.set_halign(gtk::Align::Start);
+    let t = gtk::Label::new(Some(title));
+    t.set_halign(gtk::Align::Start);
+    t.add_css_class("qs-title");
+    // "Home network  ▂▄▆ 72%" / "AirPods  ▭ 80%": the name gives way first
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let sub = gtk::Label::new(None);
+    sub.set_halign(gtk::Align::Start);
+    sub.add_css_class("qs-sub");
+    sub.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let extra = gtk::Box::new(gtk::Orientation::Horizontal, 3);
+    let extra_icon = Icon::new(Glyph::Battery(0, false), 14);
+    let extra_text = gtk::Label::new(None);
+    extra_text.add_css_class("qs-sub");
+    extra.append(&extra_icon.area);
+    extra.append(&extra_text);
+    extra.set_visible(false);
+    line.append(&sub);
+    line.append(&extra);
+    vb.append(&icon.area);
+    vb.append(&t);
+    vb.append(&line);
+    let content = vb;
     let button = gtk::ToggleButton::new();
     button.set_child(Some(&content));
     button.add_css_class("qs-tile");
@@ -51,7 +80,15 @@ fn toggle_tile(icon: Glyph, title: &str) -> Tile {
     frame.set_overflow(gtk::Overflow::Hidden);
     frame.set_hexpand(true);
     frame.append(&button);
-    Tile { button, sub, frame }
+    Tile {
+        button,
+        icon,
+        sub,
+        extra,
+        extra_icon,
+        extra_text,
+        frame,
+    }
 }
 
 fn action_tile(icon: Glyph, title: &str, sub_text: &str) -> (gtk::Button, gtk::Label) {
@@ -750,8 +787,14 @@ pub fn build(shell: &Shell) -> (gtk::Box, gtk::Box) {
     // ---- keep network toggles in sync with reality
     {
         let g = syncing.clone();
-        let (wb, wsub) = (wifi.button.clone(), wifi.sub.clone());
+        let (wb, wsub, wicon) = (wifi.button.clone(), wifi.sub.clone(), wifi.icon.clone());
+        let (wx, wxi, wxt) = (
+            wifi.extra.clone(),
+            wifi.extra_icon.clone(),
+            wifi.extra_text.clone(),
+        );
         let (bb, bsub) = (bt.button.clone(), bt.sub.clone());
+        let (bx, bxi, bxt) = (bt.extra.clone(), bt.extra_icon.clone(), bt.extra_text.clone());
         let (wok, bok) = (wifi_ok.clone(), bt_ok.clone());
         let nl = nets.clone();
         shell.on_status(move |st| {
@@ -766,6 +809,17 @@ pub fn build(shell: &Shell) -> (gtk::Box, gtk::Box) {
                 (Some(false), _) => "Off",
                 (None, _) => "Unavailable",
             });
+            // the connected network's signal strength: the tile's icon shows
+            // its bars, and the number after the name
+            let signal = st.ssid.as_ref().and(st.wifi_signal);
+            let signal = signal.filter(|_| st.wifi_on == Some(true));
+            wicon.set(Glyph::Wifi(signal.map_or(3, sys::wifi_bars)));
+            if let Some(sig) = signal {
+                wxi.set(Glyph::Wifi(sys::wifi_bars(sig)));
+                wxt.set_text(&format!("{sig}%"));
+            }
+            wx.set_visible(signal.is_some());
+            wx.set_tooltip_text(signal.map(|s| format!("Signal: {s}%")).as_deref());
 
             bb.set_active(st.bt_on == Some(true));
             bok.set(st.bt_on.is_some());
@@ -775,6 +829,16 @@ pub fn build(shell: &Shell) -> (gtk::Box, gtk::Box) {
                 (Some(false), _) => "Off",
                 (None, _) => "Unavailable",
             });
+            // the connected device's battery, after its name
+            let bt_batt = st
+                .bt_battery
+                .filter(|_| st.bt_on == Some(true) && st.bt_connected.is_some());
+            if let Some(b) = bt_batt {
+                bxi.set(Glyph::Battery(b, false));
+                bxt.set_text(&format!("{b}%"));
+            }
+            bx.set_visible(bt_batt.is_some());
+            bx.set_tooltip_text(bt_batt.map(|b| format!("Battery: {b}%")).as_deref());
 
             batt.set_text(&match st.battery {
                 Some((c, true)) => format!("{c}% ⚡"),

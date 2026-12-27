@@ -4,6 +4,15 @@ The version is in `Cargo.toml` and shows in Settings → About.
 
 ## Unreleased
 
+- App icons: when GTK's icon theme doesn't find an app's icon (the RustTouch
+  Settings icon on Ubuntu 26.04, though its files were installed), the app
+  menu, home screen and recents now find the icon file themselves in the
+  icon folders (`icons/hicolor/<size>/apps`, `/usr/share/pixmaps`) and
+  show it. An icon that is nowhere gets the generic program icon - the
+  symbolic one where the theme has no full-color one any more (newer
+  Adwaita), never the "missing image" picture. Either way it's noted once
+  in rusttouch.log, with the icon theme and the folders GTK searched.
+
 - The RustTouch Settings icon showed as unknown in the app menu after
   upgrading to Ubuntu 26.04, and reinstalling didn't help: an old icon cache
   left from before didn't list it, and GTK trusts the cache. Installing now

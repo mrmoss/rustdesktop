@@ -38,15 +38,141 @@ pub fn icon_image(icon: Option<&gio::Icon>, px: i32) -> gtk::Image {
     let img = match icon {
         Some(i) if in_theme(i) => gtk::Image::from_gicon(i),
         // not in the icon theme in use: look in the other installed themes
-        // (e.g. Additional Drivers' "jockey" icon is only in Ubuntu's Yaru)
-        Some(i) => match other_theme_icon(i, px) {
+        // (e.g. Additional Drivers' "jockey" icon is only in Ubuntu's Yaru),
+        // then for the file itself
+        Some(i) => match other_theme_icon(i, px).or_else(|| file_icon(i, px)) {
             Some(p) => gtk::Image::from_paintable(Some(&p)),
-            None => gtk::Image::from_icon_name("application-x-executable"),
+            None => {
+                note_missing(i, "not found in any icon theme or icon folder");
+                generic_icon()
+            }
         },
-        None => gtk::Image::from_icon_name("application-x-executable"),
+        None => generic_icon(),
     };
     img.set_pixel_size(px);
     img
+}
+
+/// The "some program" icon. (Newer Adwaita themes - Ubuntu 26.04 - have
+/// no full-color application-x-executable any more: then the symbolic one,
+/// so it's never the "missing image" picture.)
+fn generic_icon() -> gtk::Image {
+    let names = [
+        "application-x-executable",
+        "application-x-executable-symbolic",
+        "system-run-symbolic",
+    ];
+    gtk::Image::from_gicon(&gio::ThemedIcon::from_names(&names))
+}
+
+/// Say once in the log (rusttouch.log) that an app's icon wasn't where
+/// GTK looked - to know why an icon shows wrong.
+fn note_missing(icon: &gio::Icon, why: &str) {
+    thread_local! {
+        static SAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let name = icon.to_string().map(|s| s.to_string()).unwrap_or_default();
+    let first = SAID.with(|s| {
+        let mut s = s.borrow_mut();
+        let new = !s.contains(&name);
+        if new {
+            s.push(name.clone());
+        }
+        new
+    });
+    if first {
+        let theme = gdk::Display::default()
+            .map(|d| gtk::IconTheme::for_display(&d))
+            .map(|t| {
+                format!(
+                    "theme {:?}, searching {:?}",
+                    t.theme_name(),
+                    t.search_path()
+                )
+            })
+            .unwrap_or_default();
+        eprintln!("rusttouch: icon {name:?}: {why} ({theme})");
+    }
+}
+
+/// The icon's own file, found by hand: `<data dir>/icons/hicolor/<size>/apps/`
+/// (the PNG nearest above the size wanted, else the biggest, else the SVG)
+/// and `/usr/share/pixmaps`. For when GTK's theme lookup misses an icon
+/// that's installed (a stale or unreadable icon cache, a theme that doesn't
+/// fall back to hicolor...).
+fn icon_file_path(name: &str, px: i32, data_dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    if name.is_empty() || name.contains('/') || name.starts_with('.') {
+        return None;
+    }
+    let mut pngs: Vec<(i32, std::path::PathBuf)> = Vec::new();
+    let mut svg = None;
+    for d in data_dirs {
+        let hicolor = d.join("icons/hicolor");
+        let Ok(sizes) = std::fs::read_dir(&hicolor) else {
+            continue;
+        };
+        for e in sizes.flatten() {
+            let dir = e.file_name().to_string_lossy().into_owned();
+            let size = dir
+                .split_once('x')
+                .and_then(|(w, h)| (w == h.split('@').next().unwrap_or("")).then_some(w))
+                .and_then(|w| w.parse::<i32>().ok());
+            let apps = e.path().join("apps");
+            match size {
+                Some(n) => {
+                    let f = apps.join(format!("{name}.png"));
+                    if f.is_file() {
+                        pngs.push((n, f));
+                    }
+                }
+                None if dir == "scalable" && svg.is_none() => {
+                    let f = apps.join(format!("{name}.svg"));
+                    if f.is_file() {
+                        svg = Some(f);
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    let png = pngs
+        .iter()
+        .filter(|(n, _)| *n >= px)
+        .min_by_key(|(n, _)| *n)
+        .or_else(|| pngs.iter().max_by_key(|(n, _)| *n))
+        .map(|(_, f)| f.clone());
+    png.or(svg).or_else(|| {
+        ["png", "svg", "xpm"]
+            .iter()
+            .map(|x| std::path::Path::new("/usr/share/pixmaps").join(format!("{name}.{x}")))
+            .find(|f| f.is_file())
+    })
+}
+
+fn file_icon(icon: &gio::Icon, px: i32) -> Option<gdk::Paintable> {
+    let themed = icon.downcast_ref::<gio::ThemedIcon>()?;
+    let mut dirs = vec![gtk::glib::user_data_dir()];
+    dirs.extend(gtk::glib::system_data_dirs());
+    // (on a 2x screen: a picture twice the size)
+    let scale = gdk::Display::default()
+        .and_then(|d| d.monitors().item(0))
+        .and_downcast::<gdk::Monitor>()
+        .map(|m| m.scale_factor())
+        .unwrap_or(1)
+        .max(1);
+    themed.names().iter().find_map(|n| {
+        let f = icon_file_path(n, px * scale, &dirs)?;
+        match gdk::Texture::from_filename(&f) {
+            Ok(t) => {
+                note_missing(icon, &format!("not in the icon theme, loaded {}", f.display()));
+                Some(t.upcast())
+            }
+            Err(e) => {
+                eprintln!("rusttouch: icon {}: {e}", f.display());
+                None
+            }
+        }
+    })
 }
 
 /// Can the icon theme in use draw this icon? (Files and other non-theme
@@ -137,5 +263,31 @@ pub fn launch(shell: &Shell, info: &gio::AppInfo) {
     match info.launch(&[], ctx.as_ref()) {
         Ok(()) => shell.launching(),
         Err(e) => eprintln!("rusttouch: failed to launch {}: {e}", info.display_name()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_icon_files() {
+        let root = std::env::temp_dir().join(format!("rt-icons-{}", std::process::id()));
+        let apps = |d: &str| root.join("icons/hicolor").join(d).join("apps");
+        for d in ["48x48", "128x128", "256x256", "scalable"] {
+            std::fs::create_dir_all(apps(d)).unwrap();
+        }
+        for d in ["48x48", "128x128", "256x256"] {
+            std::fs::write(apps(d).join("dev.x.App.png"), b"").unwrap();
+        }
+        std::fs::write(apps("scalable").join("dev.x.App.svg"), b"").unwrap();
+        std::fs::write(apps("scalable").join("only.svg"), b"").unwrap();
+        let dirs = vec![root.clone()];
+        assert_eq!(icon_file_path("dev.x.App", 64, &dirs), Some(apps("128x128").join("dev.x.App.png")));
+        assert_eq!(icon_file_path("dev.x.App", 512, &dirs), Some(apps("256x256").join("dev.x.App.png")));
+        assert_eq!(icon_file_path("only", 64, &dirs), Some(apps("scalable").join("only.svg")));
+        assert_eq!(icon_file_path("../etc", 64, &dirs), None);
+        assert_eq!(icon_file_path("nothing", 64, &dirs), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

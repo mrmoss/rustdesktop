@@ -25,5 +25,14 @@ sudo rm -f \
 sudo rm -rf /usr/local/share/rusttouch
 # (the copy of gtk4-layer-shell a downloaded release brought: RustTV uses it too)
 [ -e /usr/local/bin/rusttv ] || sudo rm -rf /usr/local/lib/rusttouch
+# The icon cache still listing the icon just removed makes GTK look for a
+# file that's gone (the Settings icon shows as unknown, even after
+# installing the .deb): mark it out of date and make it again.
+if [ -d /usr/local/share/icons/hicolor ]; then
+  sudo touch /usr/local/share/icons/hicolor
+  sudo gtk-update-icon-cache -f -t /usr/local/share/icons/hicolor 2>/dev/null ||
+    sudo gtk4-update-icon-cache -f -t /usr/local/share/icons/hicolor 2>/dev/null ||
+    sudo rm -f /usr/local/share/icons/hicolor/icon-theme.cache
+fi
 sudo udevadm control --reload-rules 2>/dev/null || true
 echo "RustTouch removed. Settings are still in ~/.config/rusttouch (delete it to start fresh)."

@@ -163,9 +163,16 @@ deb: _dist-build
       # it show as unknown (Ubuntu 26.04: gtk-update-icon-cache may not be
       # there). Touching the folder marks any old cache out of date (GTK then
       # ignores it); then make a new one with whichever tool there is.
-      touch /usr/share/icons/hicolor 2>/dev/null || true
-      gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null ||
-        gtk4-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
+      # (and /usr/local's, where ./install-rusttouch.sh puts the icon: a cache
+      # there still listing an icon that's since been removed makes GTK look
+      # for the gone file first - /usr/local comes before /usr)
+      for d in /usr/share/icons/hicolor /usr/local/share/icons/hicolor; do
+        [ -d "$d" ] || continue
+        touch "$d" 2>/dev/null || true
+        gtk-update-icon-cache -f -t "$d" 2>/dev/null ||
+          gtk4-update-icon-cache -f -t "$d" 2>/dev/null ||
+          { [ "$d" = /usr/share/icons/hicolor ] || rm -f "$d/icon-theme.cache"; }
+      done
       echo "RustDesktop installed. Restart once, then pick RustTouch or RustTV on the login screen."
     fi
     POSTINST
@@ -173,9 +180,12 @@ deb: _dist-build
     #!/bin/sh
     set -e
     udevadm control --reload-rules 2>/dev/null || true
-    touch /usr/share/icons/hicolor 2>/dev/null || true
-    gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null ||
-      gtk4-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
+    for d in /usr/share/icons/hicolor /usr/local/share/icons/hicolor; do
+      [ -d "$d" ] || continue
+      touch "$d" 2>/dev/null || true
+      gtk-update-icon-cache -f -t "$d" 2>/dev/null ||
+        gtk4-update-icon-cache -f -t "$d" 2>/dev/null || true
+    done
     POSTRM
     chmod 755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/postrm"
     # The libraries the programs need: let dpkg work them out (it needs a stub source package to

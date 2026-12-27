@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "rustdesktop"
-version = "0.12.27"
+version = "0.12.28"
 dependencies = [
  "gio-unix",
  "gtk4",

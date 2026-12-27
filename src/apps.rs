@@ -36,7 +36,16 @@ pub fn icon_for_app_id(app_id: &str) -> Option<gio::Icon> {
 
 pub fn icon_image(icon: Option<&gio::Icon>, px: i32) -> gtk::Image {
     let img = match icon {
-        Some(i) if in_theme(i) => gtk::Image::from_gicon(i),
+        Some(i) if in_theme(i) && theme_file_exists(i, px) => gtk::Image::from_gicon(i),
+        // the theme lists it, but its file is gone (an icon cache older than
+        // an uninstall): the file itself, wherever it really is
+        Some(i) if in_theme(i) => match file_icon(i, px) {
+            Some(p) => gtk::Image::from_paintable(Some(&p)),
+            None => {
+                note_missing(i, "the icon cache lists a file that's gone");
+                generic_icon()
+            }
+        },
         // not in the icon theme in use: look in the other installed themes
         // (e.g. Additional Drivers' "jockey" icon is only in Ubuntu's Yaru),
         // then for the file itself
@@ -186,6 +195,30 @@ fn in_theme(icon: &gio::Icon) -> bool {
         .unwrap_or(true)
 }
 
+/// Is the file the icon theme would draw this icon from really there? (No:
+/// an icon cache still listing an icon that was uninstalled.)
+fn theme_file_exists(icon: &gio::Icon, px: i32) -> bool {
+    let Some(d) = gdk::Display::default() else {
+        return true;
+    };
+    let p = gtk::IconTheme::for_display(&d).lookup_by_gicon(
+        icon,
+        px,
+        1,
+        gtk::TextDirection::None,
+        gtk::IconLookupFlags::empty(),
+    );
+    file_exists(&p)
+}
+
+fn file_exists(p: &gtk::IconPaintable) -> bool {
+    match p.file().and_then(|f| f.path()) {
+        Some(path) => path.exists(),
+        // (drawn from somewhere that isn't a file: resources, built in)
+        None => true,
+    }
+}
+
 thread_local! {
     /// the other installed icon themes, made once
     static OTHER_THEMES: Vec<gtk::IconTheme> = {
@@ -222,7 +255,7 @@ fn other_theme_icon(icon: &gio::Icon, px: i32) -> Option<gdk::Paintable> {
             gtk::TextDirection::None,
             gtk::IconLookupFlags::empty(),
         );
-        Some(p.upcast())
+        file_exists(&p).then(|| p.upcast())
     })
 }
 

@@ -4,6 +4,15 @@ The version is in `Cargo.toml` and shows in Settings → About.
 
 ## Unreleased
 
+- The real reason the RustTouch Settings icon showed as unknown:
+  `uninstall-rusttouch.sh` removed the icon from /usr/local but left
+  /usr/local's icon cache listing it, and GTK looks there before /usr - so
+  it kept going for a file that was gone, even with the .deb's copy
+  installed. The uninstall script now makes that cache again; the .deb's
+  install and removal refresh /usr/local's cache as well as /usr's (fixing
+  machines that already have the stale one); and the app menu treats an
+  icon whose listed file is missing as not found, and loads the real file.
+
 - App icons: when GTK's icon theme doesn't find an app's icon (the RustTouch
   Settings icon on Ubuntu 26.04, though its files were installed), the app
   menu, home screen and recents now find the icon file themselves in the

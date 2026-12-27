@@ -4,6 +4,14 @@ The version is in `Cargo.toml` and shows in Settings → About.
 
 ## Unreleased
 
+- The RustTouch Settings icon showed as unknown in the app menu after
+  upgrading to Ubuntu 26.04, and reinstalling didn't help: an old icon cache
+  left from before didn't list it, and GTK trusts the cache. Installing now
+  marks any old cache out of date and makes a new one with
+  `gtk-update-icon-cache` or `gtk4-update-icon-cache`, whichever is there.
+  The icon also comes as PNGs (48 to 256 px) next to the SVG, so it shows
+  even where SVG icons can't be drawn.
+
 - Pull-down menu: the Bluetooth tile shows the connected device's battery
   after its name, and the Wi-Fi tile shows the network's signal strength
   (its bars and a percent) after the network's name. The top bar's Wi-Fi

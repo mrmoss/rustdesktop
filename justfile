@@ -130,6 +130,12 @@ deb: _dist-build
     put 644 session/rusttouch.desktop        usr/share/wayland-sessions/rusttouch.desktop
     put 644 session/dev.rusttouch.Settings.desktop usr/share/applications/dev.rusttouch.Settings.desktop
     put 644 session/icons/dev.rusttouch.Settings.svg usr/share/icons/hicolor/scalable/apps/dev.rusttouch.Settings.svg
+    # PNG copies too: they show even where the SVG can't be drawn (no SVG
+    # loader, or one that fails in the session)
+    for n in 48 64 128 256; do
+      install -Dm644 "session/icons/${n}x${n}/dev.rusttouch.Settings.png" \
+        "$pkg/usr/share/icons/hicolor/${n}x${n}/apps/dev.rusttouch.Settings.png"
+    done
     put 644 session/rusttouch-session.target usr/lib/systemd/user/rusttouch-session.target
     put 644 session/70-rusttouch-buttons.rules usr/lib/udev/rules.d/70-rusttouch-buttons.rules
     put 644 session/pam.d/rusttouch          etc/pam.d/rusttouch
@@ -153,7 +159,13 @@ deb: _dist-build
     if [ "$1" = configure ]; then
       udevadm control --reload-rules 2>/dev/null || true
       udevadm trigger --subsystem-match=input --action=change 2>/dev/null || true
-      gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
+      # The icon cache: an old one that doesn't list the Settings icon makes
+      # it show as unknown (Ubuntu 26.04: gtk-update-icon-cache may not be
+      # there). Touching the folder marks any old cache out of date (GTK then
+      # ignores it); then make a new one with whichever tool there is.
+      touch /usr/share/icons/hicolor 2>/dev/null || true
+      gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null ||
+        gtk4-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
       echo "RustDesktop installed. Restart once, then pick RustTouch or RustTV on the login screen."
     fi
     POSTINST
@@ -161,7 +173,9 @@ deb: _dist-build
     #!/bin/sh
     set -e
     udevadm control --reload-rules 2>/dev/null || true
-    gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
+    touch /usr/share/icons/hicolor 2>/dev/null || true
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null ||
+      gtk4-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
     POSTRM
     chmod 755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/postrm"
     # The libraries the programs need: let dpkg work them out (it needs a stub source package to

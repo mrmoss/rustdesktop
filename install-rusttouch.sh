@@ -28,8 +28,16 @@ sudo install -Dm755 session/labwc/autostart       /usr/local/share/rusttouch/lab
 sudo install -Dm644 session/rusttouch.desktop         /usr/share/wayland-sessions/rusttouch.desktop
 sudo install -Dm644 session/dev.rusttouch.Settings.desktop /usr/local/share/applications/dev.rusttouch.Settings.desktop
 sudo install -Dm644 session/icons/dev.rusttouch.Settings.svg /usr/local/share/icons/hicolor/scalable/apps/dev.rusttouch.Settings.svg
+for n in 48 64 128 256; do
+  sudo install -Dm644 "session/icons/${n}x${n}/dev.rusttouch.Settings.png" \
+    "/usr/local/share/icons/hicolor/${n}x${n}/apps/dev.rusttouch.Settings.png"
+done
 sudo rm -f /usr/local/share/applications/rusttouch-settings.desktop
-sudo gtk-update-icon-cache -f -t /usr/local/share/icons/hicolor 2>/dev/null || true
+# (an old icon cache without the icon makes it show as unknown: mark it out
+# of date, then make a new one with whichever tool there is)
+sudo touch /usr/local/share/icons/hicolor
+sudo gtk-update-icon-cache -f -t /usr/local/share/icons/hicolor 2>/dev/null ||
+  sudo gtk4-update-icon-cache -f -t /usr/local/share/icons/hicolor 2>/dev/null || true
 sudo install -Dm644 session/pam.d/rusttouch           /etc/pam.d/rusttouch
 sudo install -Dm644 session/logind-rusttouch.conf     /etc/systemd/logind.conf.d/rusttouch.conf
 sudo install -Dm644 session/rusttouch-session.target /usr/local/lib/systemd/user/rusttouch-session.target

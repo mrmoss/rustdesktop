@@ -13,6 +13,10 @@ sudo rm -f \
   /usr/local/share/applications/rusttouch-settings.desktop \
   /usr/local/share/applications/dev.rusttouch.Settings.desktop \
   /usr/local/share/icons/hicolor/scalable/apps/dev.rusttouch.Settings.svg \
+  /usr/local/share/icons/hicolor/48x48/apps/dev.rusttouch.Settings.png \
+  /usr/local/share/icons/hicolor/64x64/apps/dev.rusttouch.Settings.png \
+  /usr/local/share/icons/hicolor/128x128/apps/dev.rusttouch.Settings.png \
+  /usr/local/share/icons/hicolor/256x256/apps/dev.rusttouch.Settings.png \
   /etc/pam.d/rusttouch \
   /etc/systemd/logind.conf.d/rusttouch.conf \
   /etc/xdg/xdg-desktop-portal/rusttouch-portals.conf \
